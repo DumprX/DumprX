@@ -1289,6 +1289,49 @@ commit_and_push(){
 
 	git config http.postBuffer 524288000
 
+	find . -path ./.git -prune -o \( -name "*sensetime*" -o -name "*.lic" \) -prune -printf '/%P\n' | sort >| .gitignore
+
+	local skip_gms=false
+	case "${DUMPRX_SKIP_GMS_PUSH,,}" in
+		true|1)
+			if [[ "${brand,,}" == "google" ]]; then
+				echo "[WARN] Brand is google, so not skipping GMS since it is not forced..."
+			else
+				skip_gms=true
+			fi
+			;;
+		force|2)
+			skip_gms=true
+			;;
+	esac
+
+	if [[ "${skip_gms}" == true ]]; then
+		if [[ -s "${UTILSDIR}"/gms.txt && -s all_files.txt ]]; then
+			local gms_ignores
+			gms_ignores=$(awk -F/ 'NR==FNR { if ($0 != "") gms[$0]=1; next } ($NF in gms) { print "/" $0 }' "${UTILSDIR}"/gms.txt all_files.txt)
+			if [[ -n "${gms_ignores}" ]]; then
+				echo "[INFO] Skipping GMS push..."
+				[[ -s .gitignore ]] && echo >> .gitignore
+				{
+					echo '# GMS'
+					printf '%s\n' "${gms_ignores}"
+				} >> .gitignore
+			fi
+		else
+			echo "[WARN] ${UTILSDIR}/gms.txt or all_files.txt not found or empty, skipping GMS ignore..."
+		fi
+	fi
+
+	if [[ -s .gitignore ]]; then
+		git add .gitignore
+		if ! git diff --cached --quiet -- .gitignore; then
+			echo "[INFO] Setting up Gitignore..."
+			git commit -sm "${codename}: Setup Gitignore" >/dev/null
+		fi
+	else
+		rm -f .gitignore
+	fi
+
 	git lfs install
 	git config lfs.locksverify false
 	[ -e ".gitattributes" ] || find . -type f -not -path ".git/*" -size +100M -exec git lfs track {} \;
@@ -1299,10 +1342,12 @@ commit_and_push(){
 		git push -u origin "${branch}"
 	}
 
-	git add $(find -type f -name '*.apk')
-	git commit -sm "${codename}: Add apps" -m "for ${description}" >/dev/null
-	echo "[INFO] Pushing apps..."
-	git push -u origin "${branch}"
+	if [[ -n "$(git ls-files -o --exclude-standard -- '*.apk')" ]]; then
+		git add -- '*.apk'
+		git commit -sm "${codename}: Add apps" -m "for ${description}" >/dev/null
+		echo "[INFO] Pushing apps..."
+		git push -u origin "${branch}"
+	fi
 
 	[ -f "ikconfig" ] && git add "ikconfig"
 
@@ -1362,8 +1407,6 @@ if [[ -s "${PROJECT_DIR}"/.github_token ]]; then
 	printf "\n\nStarting Git Init...\n"
 	git init		# Insure Your Github Authorization Before Running This Script
 	git checkout -b "${branch}" || { git checkout -b "${incremental}" && export branch="${incremental}"; }
-	find . \( -name "*sensetime*" -o -name "*.lic" \) | cut -d'/' -f'2-' >| .gitignore
-	[[ ! -s .gitignore ]] && rm .gitignore
 	if [[ "${GIT_ORG}" == "${GIT_USER}" ]]; then
 		curl -s -X POST -H "Authorization: token ${GITHUB_TOKEN}" -d '{"name": "'"${repo}"'", "description": "'"${description}"'"}' "https://api.github.com/user/repos" >/dev/null 2>&1
 	else
@@ -1440,8 +1483,6 @@ elif [[ -s "${PROJECT_DIR}"/.gitlab_token ]]; then
 
 	git init		# Insure Your GitLab Authorization Before Running This Script
 	git checkout -b "${branch}" || { git checkout -b "${incremental}" && export branch="${incremental}"; }
-	find . \( -name "*sensetime*" -o -name "*.lic" \) | cut -d'/' -f'2-' >| .gitignore
-	[[ ! -s .gitignore ]] && rm .gitignore
 	[[ -z "$(git config --get user.email)" ]] && git config user.email "guptasushrut@gmail.com"
 	[[ -z "$(git config --get user.name)" ]] && git config user.name "Sushrut1101"
 

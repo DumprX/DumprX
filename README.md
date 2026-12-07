@@ -46,6 +46,15 @@ If you want to use SSH to push, set:
 export DUMPRX_USE_SSH=true
 ```
 
+If you want to skip pushing GMS files (which might help in reducing the dump size that is being pushed to Git), set `DUMPRX_SKIP_GMS_PUSH`:
+- `0` (default): Do not skip GMS files
+- `1` / `true`: Skip GMS files (except when the device brand is `google`)
+- `2` / `force`: Always skip GMS files, even when the device brand is `google`
+
+```bash
+export DUMPRX_SKIP_GMS_PUSH=true
+```
+
 Run this toolkit with proper firmware file/folder path or URL
 
 ```bash
