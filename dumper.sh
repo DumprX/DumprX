@@ -251,6 +251,19 @@ cd "${PROJECT_DIR}"/ || exit
 
 # Function for Extracting Super Images
 function superimage_extract() {
+    local splitsupers superchunk
+    splitsupers=$(find . -maxdepth 1 -type f -name "super.[0-9]*.img" -printf '%f\n' | sort -V)
+    if [[ -n "${splitsupers}" ]]; then
+        printf "Creating super.img.raw ...\n"
+        "${SIMG2IMG}" ${splitsupers} super.img.raw 2>/dev/null
+        rm -rf -- ${splitsupers}
+    fi
+    superchunk=$(find . -maxdepth 1 -type f -name "*super*chunk*" -printf '%f\n' | sort -V)
+    if echo "${superchunk}" | grep -q "sparsechunk"; then
+        printf "Creating super.img.raw ...\n"
+        "${SIMG2IMG}" ${superchunk} super.img.raw 2>/dev/null
+        rm -rf -- *super*chunk*
+    fi
     if [ -f super.img ]; then
         echo "Extracting Partitions from the Super Image..."
         ${SIMG2IMG} super.img super.img.raw 2>/dev/null
@@ -409,7 +422,7 @@ if [[ $(${BIN_7ZZ} l -ba "${FILEPATH}" | grep -i aml) ]]; then
 	rename 's/.PARTITION$/.img/' *.PARTITION
 	rename 's/_aml_dtb.img$/dtb.img/' *.img
 	rename 's/_a.img/.img/' *.img
-	if [[ -f super.img ]]; then
+	if [[ -f super.img ]] || [[ $(find . -maxdepth 1 -type f \( -name "super.[0-9]*.img" -o -name "*super*chunk*" \) | wc -l) -ge 1 ]]; then
 		superimage_extract || exit 1
 	fi
 	for partition in $PARTITIONS; do
@@ -485,7 +498,11 @@ elif ${BIN_7ZZ} l -ba "${FILEPATH}" | grep rawprogram || [[ $(find "${TMPDIR}" -
 			fi
 		fi
 	done
-	if [[ -f super.img ]]; then
+	if [[ -f "${FILEPATH}" ]]; then
+		foundsupers=$(list_archive | gawk '{ print $NF }' | grep -E "super(\.[0-9]+.*)?\.img|super.*chunk")
+		[[ -n "${foundsupers}" ]] && ${BIN_7ZZ} e -y "${FILEPATH}" $foundsupers 2>/dev/null >> ${TMPDIR}/zip.log
+	fi
+	if [[ -f super.img ]] || [[ $(find . -maxdepth 1 -type f \( -name "super.[0-9]*.img" -o -name "*super*chunk*" \) | wc -l) -ge 1 ]]; then
 		superimage_extract || exit 1
 	fi
 elif ${BIN_7ZZ} l -ba "${FILEPATH}" | grep -q ".*.nb0" 2>/dev/null || [[ $(find "${TMPDIR}" -type f -name "*.nb0*" | wc -l) -ge 1 ]]; then
@@ -558,7 +575,7 @@ elif ${BIN_7ZZ} l -ba "${FILEPATH}" | grep ".pac$" 2>/dev/null || [[ $(find "${T
 	for file in ${pac_list}; do
 		uv run -q --with crcmod "${PACEXTRACTOR}" "${file}" $(pwd)
 	done
-	if [[ -f super.img ]]; then
+	if [[ -f super.img ]] || [[ $(find . -maxdepth 1 -type f \( -name "super.[0-9]*.img" -o -name "*super*chunk*" \) | wc -l) -ge 1 ]]; then
 		superimage_extract || exit 1
 	fi
 elif ${BIN_7ZZ} l -ba "${FILEPATH}" | grep -q "system.bin" 2>/dev/null || [[ $(find "${TMPDIR}" -type f -name "system.bin" | wc -l) -ge 1 ]]; then
