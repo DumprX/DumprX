@@ -770,29 +770,40 @@ rm -rf "${TMPDIR:?}"/*
 # Extract and decompile device-tree blobs
 for image in boot vendor_boot vendor_kernel_boot init_boot recovery; do
     if [[ -f "${image}".img ]]; then
-        # Create working directories
-        mkdir -p "${image}/dtb" "${image}/dts"
+        # Create working directory without a pre-existing 'dtb' directory:
+        # magiskboot unpack writes a regular file named 'dtb' for header v2+
+        # boot images and traps with SIGILL if 'dtb' already exists as a dir.
+        rm -rf "${image}/dtb" "${image}/dts"
+        mkdir -p "${image}"
 
         # Unpack image's content
         echo "Extracting '${image}' content..."
 		cd "${image}"
         ${MAGISKBOOT} unpack ../"${image}.img" > /dev/null
-		cd -
+		cd - > /dev/null
 
         ## Retrive image's ramdisk, and extract it
 		ramdiskfile=$(find "${image}" -type f -name "ramdisk.cpio" | head -1)
-		${BIN_7ZZ} -snld x "${ramdiskfile}" -o"${image}/ramdisk" >> /dev/null 2>&1 || \
-			echo "Failed to extract ramdisk."
+		if [[ -n "${ramdiskfile}" ]]; then
+			rm -rf "${image}/ramdisk"
+			${BIN_7ZZ} -snld x -y "${ramdiskfile}" -o"${image}/ramdisk" >> /dev/null 2>&1 || \
+				echo "Failed to extract ramdisk."
+		fi
 
         ## Retrive recovery ramdisk, and extract it
 		recoveryramdiskfile=$(find "${image}" -type f -name "recovery.cpio" | head -1)
-		[[ ! -z "${recoveryramdiskfile}" ]] && {
-			${BIN_7ZZ} -snld x "${recoveryramdiskfile}" -o"${image}/recovery_ramdisk" >> /dev/null 2>&1 || \
+		[[ -n "${recoveryramdiskfile}" ]] && {
+			rm -rf "${image}/recovery_ramdisk"
+			${BIN_7ZZ} -snld x -y "${recoveryramdiskfile}" -o"${image}/recovery_ramdisk" >> /dev/null 2>&1 || \
 			echo "Failed to extract recovery ramdisk."
 		}
 
         ## Clean-up
 		rm -rf "${ramdiskfile}" "${recoveryramdiskfile}" "${image}/vendor_ramdisk"
+
+        # Remove any raw 'dtb' file unpacked by magiskboot before creating dtb/
+        rm -f "${image}/dtb"
+        mkdir -p "${image}/dtb" "${image}/dts"
 
         # Extract 'dtb' via 'extract-dtb'
         echo "Trying to extract device-tree(s) from '${image}'..." 
@@ -803,21 +814,22 @@ for image in boot vendor_boot vendor_kernel_boot init_boot recovery; do
         rm -rf "${image}/dtb/00_kernel"
 
         # Decompile blobs to 'dts' via 'dtc'
-        for dtb in $(find "${image}/dtb" -type f); do
-            dtc -q -I dtb -O dts "${dtb}" >> "${image}/dts/$(basename "${dtb}" | sed 's/\.dtb/.dts/')" || \
+        while IFS= read -r -d '' dtb; do
+            dtc -q -I dtb -O dts "${dtb}" >> "${image}/dts/$(basename -- "${dtb}" | sed 's/\.dtb/.dts/')" || \
                 echo "Failed to decompile device-tree blobs."
-        done
+        done < <(find "${image}/dtb" -type f -print0)
 
 		# If no device-tree were extracted or decompiled, delete the directories
-		if ! ls -A ${image}/dtb >> /dev/null 2>&1; then
+		if [[ -z "$(ls -A "${image}/dtb" 2>/dev/null)" ]]; then
 			rm -rf "${image}/dtb" "${image}/dts"
 		fi
 
 		# Create info.txt
-		[[ -f "${image}"/kernel ]] && echo "kernel: kernel" > ${image}/info.txt
-		[[ -d "${image}"/dtb ]] && echo "dtb: dtb/$(basename $(ls ${image}/dtb/01*.dtb))" >> ${image}/info.txt
-		[[ -d "${image}"/ramdisk ]] && echo "ramdisk: ramdisk/" >> ${image}/info.txt
-		[[ -d "${image}"/recovery_ramdisk ]] && echo "recovery_ramdisk: recovery_ramdisk/" >> ${image}/info.txt
+		[[ -f "${image}"/kernel ]] && echo "kernel: kernel" > "${image}/info.txt"
+		first_dtb=$(find "${image}/dtb" -maxdepth 1 -type f -name '01*.dtb' 2>/dev/null | head -1)
+		[[ -n "${first_dtb}" ]] && echo "dtb: dtb/$(basename -- "${first_dtb}")" >> "${image}/info.txt"
+		[[ -d "${image}"/ramdisk ]] && echo "ramdisk: ramdisk/" >> "${image}/info.txt"
+		[[ -d "${image}"/recovery_ramdisk ]] && echo "recovery_ramdisk: recovery_ramdisk/" >> "${image}/info.txt"
 		uv run ${BOOTIMG_INFO} "${image}.img" >> "${image}"/info.txt
 	fi
 done
