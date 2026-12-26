@@ -93,9 +93,19 @@ for tool_slug in "${EXTERNAL_TOOLS[@]}"; do
 done
 
 # Retrive 'extract-ikconfig' from torvalds/linux
-if ! [[ -f "${UTILSDIR}"/extract-ikconfig ]]; then
-    curl -s -Lo "${UTILSDIR}"/extract-ikconfig https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/scripts/extract-ikconfig
-    chmod +x "${UTILSDIR}"/extract-ikconfig
+if ! [[ -f "${UTILSDIR}"/extract-ikconfig ]] || ! grep -q '^#!/bin/sh' "${UTILSDIR}"/extract-ikconfig || ! grep -q 'IKCFG_ST' "${UTILSDIR}"/extract-ikconfig; then
+    if ! curl -fsSL -o "${UTILSDIR}"/extract-ikconfig https://raw.githubusercontent.com/torvalds/linux/refs/heads/master/scripts/extract-ikconfig \
+        || ! grep -q '^#!/bin/sh' "${UTILSDIR}"/extract-ikconfig \
+        || ! grep -q 'IKCFG_ST' "${UTILSDIR}"/extract-ikconfig; then
+        echo "[INFO] Failed to fetch valid 'extract-ikconfig' from GitHub, falling back to AOSP mirror..."
+        curl -fsSL "https://android.googlesource.com/kernel/common/+/refs/heads/android-mainline/scripts/extract-ikconfig?format=TEXT" | base64 -d > "${UTILSDIR}"/extract-ikconfig
+    fi
+    if grep -q '^#!/bin/sh' "${UTILSDIR}"/extract-ikconfig && grep -q 'IKCFG_ST' "${UTILSDIR}"/extract-ikconfig; then
+        chmod +x "${UTILSDIR}"/extract-ikconfig
+    else
+        echo "[ERROR] Failed to download a valid 'extract-ikconfig'"
+        rm -f "${UTILSDIR}"/extract-ikconfig
+    fi
 fi
 
 ## See README.md File For Program Credits
